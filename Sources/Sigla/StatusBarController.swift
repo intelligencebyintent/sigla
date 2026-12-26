@@ -117,35 +117,33 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     static func makeMenuBarIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
-            let rect = NSRect(x: 1.5, y: 2.5, width: 15, height: 13)
-            let box = NSBezierPath(roundedRect: rect, xRadius: 2.6, yRadius: 2.6)
+            // Crisp dog-eared sheet with a bold New York serif "S" monogram for Sigla.
+            let sheet = NSBezierPath()
+            sheet.move(to: NSPoint(x: 4.5, y: 1.75))
+            sheet.line(to: NSPoint(x: 13.5, y: 1.75))
+            sheet.curve(to: NSPoint(x: 15.2, y: 3.45), controlPoint1: NSPoint(x: 15.2, y: 1.75), controlPoint2: NSPoint(x: 15.2, y: 1.75))
+            sheet.line(to: NSPoint(x: 15.2, y: 12.7))
+            sheet.line(to: NSPoint(x: 11.7, y: 16.2))
+            sheet.line(to: NSPoint(x: 4.5, y: 16.2))
+            sheet.curve(to: NSPoint(x: 2.8, y: 14.5), controlPoint1: NSPoint(x: 2.8, y: 16.2), controlPoint2: NSPoint(x: 2.8, y: 16.2))
+            sheet.line(to: NSPoint(x: 2.8, y: 3.45))
+            sheet.curve(to: NSPoint(x: 4.5, y: 1.75), controlPoint1: NSPoint(x: 2.8, y: 1.75), controlPoint2: NSPoint(x: 2.8, y: 1.75))
+            sheet.close()
             NSColor.black.setStroke()
-            box.lineWidth = 1.4
-            box.stroke()
+            sheet.lineWidth = 1.35
+            sheet.lineJoinStyle = .round
+            sheet.stroke()
 
-            // Minimal crisp "M" stroke on left
-            let m = NSBezierPath()
-            m.move(to: NSPoint(x: 4.3, y: 5.7))
-            m.line(to: NSPoint(x: 4.3, y: 12.1))
-            m.line(to: NSPoint(x: 6.7, y: 8.8))
-            m.line(to: NSPoint(x: 9.1, y: 12.1))
-            m.line(to: NSPoint(x: 9.1, y: 5.7))
-            m.lineWidth = 1.45
-            m.lineCapStyle = .round
-            m.lineJoinStyle = .round
-            m.stroke()
-
-            // Minimal crisp down arrow on right
-            let arrow = NSBezierPath()
-            arrow.move(to: NSPoint(x: 12.5, y: 12.0))
-            arrow.line(to: NSPoint(x: 12.5, y: 6.1))
-            arrow.move(to: NSPoint(x: 10.8, y: 7.9))
-            arrow.line(to: NSPoint(x: 12.5, y: 5.9))
-            arrow.line(to: NSPoint(x: 14.2, y: 7.9))
-            arrow.lineWidth = 1.35
-            arrow.lineCapStyle = .round
-            arrow.lineJoinStyle = .round
-            arrow.stroke()
+            let base = NSFont.systemFont(ofSize: 10.8, weight: .bold)
+            let desc = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+            let font = NSFont(descriptor: desc, size: 10.8) ?? base
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.black
+            ]
+            let glyph = "S" as NSString
+            let sz = glyph.size(withAttributes: attrs)
+            glyph.draw(at: NSPoint(x: (18 - sz.width) / 2 - 0.15, y: (18 - sz.height) / 2 - 0.15), withAttributes: attrs)
             return true
         }
         image.isTemplate = true
