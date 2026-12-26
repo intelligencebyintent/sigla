@@ -42,7 +42,7 @@ Press a hotkey from anywhere, open a blank sheet, paste or write Markdown, and s
 - **Toggle anywhere:** macOS **View** menu (`⌘E`, `⌘1`, `⌘2`), the top-right **menu bar icon**, or the **`Textual | Formatted`** titlebar pill.
 - **Multiple windows:** `⌘N`, the header `+` button, or **New Blank Window** in the menu bar icon menu.
 - **Save & Open Recent history:** `⌘S` / `⇧⌘S` saves UTF-8 `.md` files (suggesting a filename from the first heading). Tracks up to 15 recently opened and saved files across **File > Open Recent**, the menu bar icon, and the window `⋯` menu, with duplicate-filename disambiguation, automatic cleanup of missing files, and **Clear Menu**.
-- **Copy & Export:** Copy as Rich Text (`⌥⌘C`) or HTML (`⇧⌥⌘C`), and export to standalone HTML or PDF via **File > Export**.
+- **Smart Copy & Export:** In **Formatted** view, `⌘C` (and the header **Copy** button) copies clean semantic HTML + RTF + stripped plain text so pasting into Substack, Google Docs, Gmail, Notion, or Word preserves headings, bold, italics, links, blockquotes, lists, code blocks, and tables without raw `#` or `**` symbols. In **Textual** view, copying outputs raw Markdown. You can also use `⌥⌘C` (Rich Text), `⇧⌥⌘C` (HTML), or **File > Export** for standalone HTML/PDF.
 - **Global hotkey (`⌃⌥M`):** Opens a blank Markdown sheet from any app via Carbon `RegisterEventHotKey`, with no Accessibility permission required. Customizable in **Settings** (`⌘,`), along with appearance (`Match System` / `Light Paper` / `Dark Ink`), menu bar icon visibility, and optional Launch at Login.
 
 ## Privacy

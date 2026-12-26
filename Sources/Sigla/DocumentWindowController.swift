@@ -126,8 +126,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
     private let titleLabel: NSTextField
     private let dirtyDot: NSView
     private let modeToggle: ModeToggleControl
+    private let copyButton: NSButton
     private let newButton: NSButton
     private let moreButton: NSButton
+    private var copyFeedbackWorkItem: DispatchWorkItem?
+    private var temporaryStatusMessage: String?
 
     private let footerView: NSView
     private let footerHairline: NSView
@@ -203,6 +206,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
         modeToggle = ModeToggleControl(frame: NSRect(x: 0, y: 0, width: 158, height: 26))
         modeToggle.translatesAutoresizingMaskIntoConstraints = false
         modeToggle.mode = initialMode
+
+        copyButton = NSButton()
+        copyButton.translatesAutoresizingMaskIntoConstraints = false
+        copyButton.isBordered = false
+        copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy Document")
+        copyButton.symbolConfiguration = .init(pointSize: 13.0, weight: .regular)
+        copyButton.toolTip = "Copy formatted text (for Substack, Google Docs, Mail)"
 
         newButton = NSButton()
         newButton.translatesAutoresizingMaskIntoConstraints = false
@@ -289,6 +299,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
         headerView.addSubview(titleLabel)
         headerView.addSubview(dirtyDot)
         headerView.addSubview(modeToggle)
+        headerView.addSubview(copyButton)
         headerView.addSubview(newButton)
         headerView.addSubview(moreButton)
         headerView.addSubview(headerHairline)
@@ -328,7 +339,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
             newButton.widthAnchor.constraint(equalToConstant: 26),
             newButton.heightAnchor.constraint(equalToConstant: 26),
 
-            modeToggle.trailingAnchor.constraint(equalTo: newButton.leadingAnchor, constant: -12),
+            copyButton.trailingAnchor.constraint(equalTo: newButton.leadingAnchor, constant: -6),
+            copyButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            copyButton.widthAnchor.constraint(equalToConstant: 26),
+            copyButton.heightAnchor.constraint(equalToConstant: 26),
+
+            modeToggle.trailingAnchor.constraint(equalTo: copyButton.leadingAnchor, constant: -12),
             modeToggle.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
             modeToggle.widthAnchor.constraint(equalToConstant: 158),
             modeToggle.heightAnchor.constraint(equalToConstant: 26),
@@ -360,6 +376,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
         modeToggle.onSelect = { [weak self] mode in
             self?.setViewMode(mode)
         }
+        copyButton.target = self
+        copyButton.action = #selector(handleCopyButton)
         newButton.target = self
         newButton.action = #selector(handleNewWindow)
         moreButton.target = self
@@ -376,6 +394,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
         modeToggle.mode = mode
         editorView.setViewMode(mode)
         appDelegate?.defaultViewMode = mode
+        updateCopyButtonTooltip()
         updateFooter()
     }
 
@@ -411,6 +430,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
         footerHairline.layer?.backgroundColor = theme.hairline.withAlphaComponent(0.7).cgColor
         titleLabel.textColor = theme.textSecondary
         dirtyDot.layer?.backgroundColor = theme.accent.cgColor
+        copyButton.contentTintColor = (copyFeedbackWorkItem != nil) ? theme.accent : theme.textSecondary
         newButton.contentTintColor = theme.textSecondary
         moreButton.contentTintColor = theme.textSecondary
         statsLabel.textColor = theme.textSecondary.withAlphaComponent(0.85)
@@ -456,7 +476,40 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
         } else {
             saveState = "Draft"
         }
-        statusRightLabel.stringValue = "\(currentViewMode.displayName)  ·  \(saveState)"
+        if let temporaryStatusMessage {
+            statusRightLabel.stringValue = temporaryStatusMessage
+        } else {
+            statusRightLabel.stringValue = "\(currentViewMode.displayName)  ·  \(saveState)"
+        }
+    }
+
+    private func updateCopyButtonTooltip() {
+        if currentViewMode == .formatted {
+            copyButton.toolTip = "Copy formatted text (pastes cleanly into Substack, Google Docs, Mail)"
+        } else {
+            copyButton.toolTip = "Copy raw Markdown"
+        }
+    }
+
+    private func flashCopyFeedback(_ message: String) {
+        copyFeedbackWorkItem?.cancel()
+        let theme = SiglaTheme.current(for: window?.effectiveAppearance)
+        copyButton.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Copied")
+        copyButton.contentTintColor = theme.accent
+        temporaryStatusMessage = message
+        updateFooter()
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let currentTheme = SiglaTheme.current(for: self.window?.effectiveAppearance)
+            self.copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy Document")
+            self.copyButton.contentTintColor = currentTheme.textSecondary
+            self.temporaryStatusMessage = nil
+            self.copyFeedbackWorkItem = nil
+            self.updateFooter()
+        }
+        copyFeedbackWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     // MARK: - MarkdownEditorDelegate
@@ -606,27 +659,45 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Mark
     }
 
     func copyAsHTML() {
-        let html = htmlRenderer.renderBodyHTML(editorView.text)
+        let html = htmlRenderer.renderBodyHTML(editorView.text, forClipboard: true)
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(html, forType: .string)
+        flashCopyFeedback("Copied HTML")
     }
 
     func copyAsRichText() {
-        let fullHTML = htmlRenderer.renderFullDocumentHTML(editorView.text, title: "Sigla", dark: false)
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        if let data = fullHTML.data(using: .utf8) {
-            pb.setData(data, forType: .html)
-            if let attr = try? NSAttributedString(
-                data: data,
-                options: [.documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue],
-                documentAttributes: nil
-            ), let rtf = try? attr.data(from: NSRange(location: 0, length: attr.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) {
-                pb.setData(rtf, forType: .rtf)
-            }
+        SiglaTextView.writeFormattedToPasteboard(editorView.text)
+        flashCopyFeedback("Copied formatted")
+    }
+
+    @objc private func handleCopyButton() {
+        let text = editorView.text
+        guard !text.isEmpty else { return }
+        let sel = editorView.textView.selectedRange()
+        let targetMarkdown: String
+        if sel.length > 0 {
+            let expanded = currentViewMode == .formatted
+                ? MarkdownHTMLRenderer.expandSelectionToMarkers(
+                    selectedRange: sel,
+                    hiddenRanges: editorView.layoutManager.hiddenRanges,
+                    source: text
+                )
+                : sel
+            targetMarkdown = (text as NSString).substring(with: expanded)
+        } else {
+            targetMarkdown = text
         }
-        pb.setString(editorView.text, forType: .string)
+
+        if currentViewMode == .formatted {
+            SiglaTextView.writeFormattedToPasteboard(targetMarkdown)
+            flashCopyFeedback(sel.length > 0 ? "Copied selection formatted" : "Copied formatted")
+        } else {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(targetMarkdown, forType: .string)
+            flashCopyFeedback(sel.length > 0 ? "Copied selection" : "Copied Markdown")
+        }
     }
 
     // MARK: - Actions

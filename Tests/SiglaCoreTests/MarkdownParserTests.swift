@@ -101,3 +101,41 @@ import Foundation
     #expect(stats.readingMinutes == 1)
     #expect(HotKeyDescriptor.defaultNewWindow.displayString == "⌃⌥M")
 }
+
+@Test func rendersCleanClipboardHTMLAndExpandsMarkers() {
+    let renderer = MarkdownHTMLRenderer()
+    let md = """
+    # Headline
+
+    - [x] Done task
+    - [ ] Open task
+
+    ```swift
+    let a = 1
+    ```
+    """
+    let html = renderer.renderClipboardHTML(md)
+    #expect(html.contains("<h1>Headline</h1>"))
+    #expect(html.contains("<li>☑ <del>Done task</del></li>"))
+    #expect(html.contains("<li>☐ Open task</li>"))
+    #expect(html.contains("<pre><code class=\"language-swift\">let a = 1</code></pre>"))
+    #expect(!html.contains("code-card"))
+    #expect(!html.contains("code-lang"))
+    #expect(!html.contains("<style"))
+
+    // Expand visible selection across hidden markers without leaking past newline
+    let sample = "# Title\n**Bold** item"
+    let ns = sample as NSString
+    let hidden = [
+        NSRange(location: 0, length: 2),   // "# "
+        NSRange(location: 8, length: 2),   // "**"
+        NSRange(location: 14, length: 2)   // "**"
+    ]
+    let boldSel = ns.range(of: "Bold")
+    let boldExp = MarkdownHTMLRenderer.expandSelectionToMarkers(selectedRange: boldSel, hiddenRanges: hidden, source: sample)
+    #expect(ns.substring(with: boldExp) == "**Bold**")
+
+    let line1WithNL = NSRange(location: 0, length: 8) // "# Title\n"
+    let line1Exp = MarkdownHTMLRenderer.expandSelectionToMarkers(selectedRange: line1WithNL, hiddenRanges: hidden, source: sample)
+    #expect(ns.substring(with: line1Exp) == "# Title\n")
+}

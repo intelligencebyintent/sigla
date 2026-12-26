@@ -67,6 +67,79 @@ final class SiglaTextView: NSTextView {
         }
     }
 
+    override func copy(_ sender: Any?) {
+        guard let lm = checkboxLayoutManager, lm.viewMode == .formatted, let ts = textStorage else {
+            super.copy(sender)
+            return
+        }
+        let rawSel = selectedRange()
+        guard rawSel.length > 0 else {
+            super.copy(sender)
+            return
+        }
+        let expanded = MarkdownHTMLRenderer.expandSelectionToMarkers(
+            selectedRange: rawSel,
+            hiddenRanges: lm.hiddenRanges,
+            source: ts.string
+        )
+        let markdown = (ts.string as NSString).substring(with: expanded)
+        Self.writeFormattedToPasteboard(markdown)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let lm = checkboxLayoutManager, lm.viewMode == .formatted, let ts = textStorage else {
+            super.cut(sender)
+            return
+        }
+        let rawSel = selectedRange()
+        guard rawSel.length > 0 else {
+            super.cut(sender)
+            return
+        }
+        let expanded = MarkdownHTMLRenderer.expandSelectionToMarkers(
+            selectedRange: rawSel,
+            hiddenRanges: lm.hiddenRanges,
+            source: ts.string
+        )
+        let markdown = (ts.string as NSString).substring(with: expanded)
+        Self.writeFormattedToPasteboard(markdown)
+        if shouldChangeText(in: expanded, replacementString: "") {
+            ts.replaceCharacters(in: expanded, with: "")
+            didChangeText()
+        }
+    }
+
+    static func writeFormattedToPasteboard(_ markdown: String, pasteboard: NSPasteboard = .general) {
+        let renderer = MarkdownHTMLRenderer()
+        let html = renderer.renderClipboardHTML(markdown)
+        pasteboard.clearContents()
+
+        var plainFallback = markdown
+        if let htmlData = html.data(using: .utf8) {
+            pasteboard.setData(htmlData, forType: .html)
+            if let attr = try? NSAttributedString(
+                data: htmlData,
+                options: [
+                    .documentType: NSAttributedString.DocumentType.html,
+                    .characterEncoding: String.Encoding.utf8.rawValue
+                ],
+                documentAttributes: nil
+            ) {
+                if let rtfData = try? attr.data(
+                    from: NSRange(location: 0, length: attr.length),
+                    documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+                ) {
+                    pasteboard.setData(rtfData, forType: .rtf)
+                }
+                let stripped = attr.string.trimmingCharacters(in: .newlines)
+                if !stripped.isEmpty {
+                    plainFallback = stripped
+                }
+            }
+        }
+        pasteboard.setString(plainFallback, forType: .string)
+    }
+
     override func paste(_ sender: Any?) {
         // Always paste plain Markdown/text without dragging in stray external fonts/colors!
         pasteAsPlainText(sender)

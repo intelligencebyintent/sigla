@@ -5,7 +5,7 @@ public struct MarkdownHTMLRenderer: Sendable {
 
     public init() {}
 
-    public func renderBodyHTML(_ markdown: String) -> String {
+    public func renderBodyHTML(_ markdown: String, forClipboard: Bool = false) -> String {
         let doc = parser.parse(markdown)
         let ns = markdown as NSString
         var out: [String] = []
@@ -30,8 +30,12 @@ public struct MarkdownHTMLRenderer: Sendable {
                 let rawCode = contentRange.length > 0 ? ns.substring(with: contentRange) : ""
                 let trimmedCode = rawCode.hasSuffix("\n") ? String(rawCode.dropLast()) : rawCode
                 let langAttr = language.isEmpty ? "" : " class=\"language-\(escapeHTML(language))\""
-                let label = language.isEmpty ? "" : "<div class=\"code-lang\">\(escapeHTML(language))</div>"
-                out.append("<div class=\"code-card\">\(label)<pre><code\(langAttr)>\(escapeHTML(trimmedCode))</code></pre></div>")
+                if forClipboard {
+                    out.append("<pre><code\(langAttr)>\(escapeHTML(trimmedCode))</code></pre>")
+                } else {
+                    let label = language.isEmpty ? "" : "<div class=\"code-lang\">\(escapeHTML(language))</div>"
+                    out.append("<div class=\"code-card\">\(label)<pre><code\(langAttr)>\(escapeHTML(trimmedCode))</code></pre></div>")
+                }
                 i += 1
             case .blockquote:
                 var quoteLines: [String] = []
@@ -60,9 +64,15 @@ public struct MarkdownHTMLRenderer: Sendable {
                     let r = NSRange(location: start, length: max(0, doc.blocks[i].range.upperBound - start))
                     let inner = renderInlineHTML(ns, range: r)
                     if case .task(let checked) = itemKind {
-                        let attr = checked ? " checked" : ""
-                        let cls = checked ? " class=\"task-item done\"" : " class=\"task-item\""
-                        items.append("<li\(cls)><input type=\"checkbox\" disabled\(attr) /> \(inner)</li>")
+                        if forClipboard {
+                            let mark = checked ? "☑" : "☐"
+                            let textHTML = checked ? "<del>\(inner)</del>" : inner
+                            items.append("<li>\(mark) \(textHTML)</li>")
+                        } else {
+                            let attr = checked ? " checked" : ""
+                            let cls = checked ? " class=\"task-item done\"" : " class=\"task-item\""
+                            items.append("<li\(cls)><input type=\"checkbox\" disabled\(attr) /> \(inner)</li>")
+                        }
                     } else {
                         items.append("<li>\(inner)</li>")
                     }
@@ -97,6 +107,52 @@ public struct MarkdownHTMLRenderer: Sendable {
             }
         }
         return out.joined(separator: "\n")
+    }
+
+    /// Clean, style-free semantic HTML document designed for pasting into Substack, Google Docs, Gmail, Notion, and Word.
+    public func renderClipboardHTML(_ markdown: String) -> String {
+        let body = renderBodyHTML(markdown, forClipboard: true)
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\" /></head><body>\(body)</body></html>"
+    }
+
+    /// Expands a UTF-16 selection range in raw Markdown to capture adjacent hidden marker characters
+    /// (such as `# `, `**`, `> `, `- `, `[`, `](url)`) on the same line when copying from Formatted view.
+    public static func expandSelectionToMarkers(
+        selectedRange: NSRange,
+        hiddenRanges: [NSRange],
+        source: String
+    ) -> NSRange {
+        let ns = source as NSString
+        let documentLength = ns.length
+        guard selectedRange.length > 0 else { return selectedRange }
+        var start = selectedRange.location
+        var end = min(documentLength, selectedRange.upperBound)
+        let endsWithNewline = (end > start) && (ns.character(at: end - 1) == 10 || ns.character(at: end - 1) == 13)
+        var changed = true
+        while changed {
+            changed = false
+            for r in hiddenRanges {
+                if r.length == 0 { continue }
+                // Extend start backward if a hidden marker touches or overlaps `start`
+                if r.location < start && r.upperBound >= start {
+                    // Do not cross backward over a newline into the previous line's closing marker.
+                    let slice = ns.substring(with: NSRange(location: r.location, length: start - r.location))
+                    if !slice.contains("\n") && !slice.contains("\r") {
+                        start = r.location
+                        changed = true
+                    }
+                }
+                // Extend end forward if a hidden marker touches or overlaps `end`
+                if !endsWithNewline && r.location <= end && r.upperBound > end {
+                    let slice = ns.substring(with: NSRange(location: end, length: min(documentLength, r.upperBound) - end))
+                    if !slice.contains("\n") && !slice.contains("\r") {
+                        end = min(documentLength, r.upperBound)
+                        changed = true
+                    }
+                }
+            }
+        }
+        return NSRange(location: max(0, start), length: max(0, end - start))
     }
 
     public func renderFullDocumentHTML(_ markdown: String, title: String = "Document", dark: Bool = false) -> String {
